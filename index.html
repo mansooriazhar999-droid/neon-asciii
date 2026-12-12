@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neon ASCII Portrait Generator</title>
+  <style>
+/* ---------- Theme variables (JS updates --neon and --glow) ---------- */
+:root {
+  --neon: #00f0ff;
+  --glow: 14px;
+  --bg: #000;
+  --panel: #07101a;
+  --line: #123047;
+  --text: #cfeaff;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0; min-height: 100vh;
+  background: var(--bg) radial-gradient(ellipse at 50% -10%, #06263a 0%, #000 60%);
+  color: var(--text);
+  font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+}
+/* faint digital grid behind everything */
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none;
+  background-image: linear-gradient(#0b2a3d55 1px, transparent 1px), linear-gradient(90deg, #0b2a3d55 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* ---------- Header ---------- */
+.top { position: relative; text-align: center; padding: 28px 16px 8px; }
+.top h1 {
+  margin: 0; font-family: "Courier New", monospace; font-weight: 700;
+  font-size: clamp(1.6rem, 5vw, 2.8rem); letter-spacing: .06em; color: var(--neon);
+  text-shadow: 0 0 8px var(--neon), 0 0 24px var(--neon);
+}
+.top p { margin: 8px 0 0; opacity: .75; }
+
+/* ---------- Layout: two columns on desktop, one on phones ---------- */
+.layout {
+  position: relative; display: grid; gap: 20px;
+  grid-template-columns: 1fr 320px;
+  max-width: 1280px; margin: 0 auto; padding: 16px;
+}
+.stage { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+
+/* ---------- Upload zone ---------- */
+#fileInput { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.dropzone {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  min-height: 320px; border: 2px dashed var(--neon); border-radius: 14px; cursor: pointer;
+  text-align: center; padding: 24px; transition: background .25s, box-shadow .25s;
+}
+.dropzone strong { font-size: 1.3rem; color: var(--neon); text-shadow: 0 0 10px var(--neon); }
+.dropzone:hover, .dropzone.drag, #fileInput:focus-visible ~ .dropzone {
+  background: #00f0ff12; box-shadow: 0 0 28px #00f0ff44 inset, 0 0 18px #00f0ff44;
+}
+.msg { margin: 0; color: #ff6b8a; min-height: 1.2em; }
+
+/* ---------- ASCII canvas ---------- */
+.viewer {
+  position: relative; background: #000; border: 1px solid var(--line);
+  border-radius: 14px; overflow: hidden; padding: 12px;
+}
+#ascii {
+  display: block; width: 100%; height: auto;
+  /* two stacked drop-shadows = soft neon glow around every character */
+  filter: drop-shadow(0 0 var(--glow) var(--neon)) drop-shadow(0 0 calc(var(--glow) * .4) var(--neon));
+}
+.original { margin: 0; text-align: center; }
+.original img { max-width: 220px; max-height: 220px; border-radius: 10px; border: 1px solid var(--line); }
+.original figcaption { font-size: .8rem; opacity: .6; margin-top: 6px; }
+
+/* ---------- Control panel ---------- */
+.panel {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  padding: 18px; display: flex; flex-direction: column; gap: 14px; align-self: start;
+  position: sticky; top: 16px;
+}
+.panel h2 { margin: 0; font-size: 1.1rem; font-family: "Courier New", monospace; color: var(--neon); }
+.group { display: flex; flex-direction: column; gap: 6px; }
+.lbl { display: flex; justify-content: space-between; font-size: .9rem; }
+.lbl output { color: var(--neon); font-family: "Courier New", monospace; }
+
+input[type=range] { width: 100%; accent-color: var(--neon); height: 28px; }
+
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.sw {
+  width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
+  background: var(--c); box-shadow: 0 0 10px var(--c); transition: transform .2s;
+}
+.sw:hover { transform: scale(1.18); }
+.sw.active { border-color: #fff; }
+#customColor { width: 34px; height: 34px; padding: 0; border: 0; background: none; cursor: pointer; }
+
+/* ---------- Buttons ---------- */
+.btn {
+  display: block; text-align: center; padding: 12px 14px; cursor: pointer; width: 100%;
+  font: inherit; color: var(--text); background: #0a1b29;
+  border: 1px solid var(--neon); border-radius: 10px;
+  transition: transform .2s, box-shadow .2s, background .2s;
+}
+.btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 0 16px var(--neon); background: #0d2a3f; }
+.btn:focus-visible, .sw:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.btn.primary { background: var(--neon); color: #00131a; font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--neon); filter: brightness(1.15); }
+.btn.ghost { border-color: var(--line); }
+.btn:disabled { opacity: .35; cursor: not-allowed; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* ---------- On/off switch ---------- */
+.switch { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; }
+.track { width: 46px; height: 24px; border-radius: 24px; background: #12293a; position: relative; transition: background .25s; }
+.track::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+  border-radius: 50%; background: #fff; transition: transform .25s;
+}
+.switch input:checked + .track { background: var(--neon); }
+.switch input:checked + .track::after { transform: translateX(22px); }
+.switch input:focus-visible + .track { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ---------- Mobile ---------- */
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  .panel { position: static; }
+  .dropzone { min-height: 220px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+</style>
+</head>
+<body>
+  <header class="top">
+    <h1>Neon ASCII Portrait</h1>
+    <p>Turn a photo into a glowing, animated text portrait.</p>
+  </header>
+
+  <main class="layout">
+    <!-- LEFT: drop zone, ASCII canvas, original photo -->
+    <section class="stage">
+      <input type="file" id="fileInput" accept="image/png,image/jpeg">
+
+      <label id="dropzone" class="dropzone" for="fileInput">
+        <strong>Drop a photo here</strong>
+        <span>or tap to choose a JPG or PNG</span>
+      </label>
+      <p id="msg" class="msg" role="alert"></p>
+
+      <div id="viewer" class="viewer" hidden>
+        <canvas id="ascii"></canvas>
+      </div>
+
+      <figure id="originalBox" class="original" hidden>
+        <img id="original" alt="Your original photo (unchanged)">
+        <figcaption>Original photo (never modified)</figcaption>
+      </figure>
+    </section>
+
+    <!-- RIGHT: controls -->
+    <aside class="panel">
+      <h2>Controls</h2>
+      <label class="btn primary" for="fileInput">Upload photo</label>
+
+      <div class="group">
+        <span class="lbl">Neon color</span>
+        <div class="swatches" id="swatches">
+          <button type="button" class="sw active" data-color="#00f0ff" style="--c:#00f0ff" aria-label="Cyan"></button>
+          <button type="button" class="sw" data-color="#2f7bff" style="--c:#2f7bff" aria-label="Blue"></button>
+          <button type="button" class="sw" data-color="#a855ff" style="--c:#a855ff" aria-label="Purple"></button>
+          <button type="button" class="sw" data-color="#ff2bd6" style="--c:#ff2bd6" aria-label="Magenta"></button>
+          <button type="button" class="sw" data-color="#39ff14" style="--c:#39ff14" aria-label="Green"></button>
+          <button type="button" class="sw" data-color="#ff8a00" style="--c:#ff8a00" aria-label="Orange"></button>
+          <input type="color" id="customColor" value="#00f0ff" aria-label="Custom color">
+        </div>
+      </div>
+
+      <div class="group"><label class="lbl" for="brightness">Brightness <output></output></label>
+        <input type="range" id="brightness" min="40" max="220" value="100"></div>
+      <div class="group"><label class="lbl" for="density">Character density <output></output></label>
+        <input type="range" id="density" min="40" max="240" value="130"></div>
+      <div class="group"><label class="lbl" for="detail">Image detail <output></output></label>
+        <input type="range" id="detail" min="0" max="100" value="50"></div>
+      <div class="group"><label class="lbl" for="glow">Glow intensity <output></output></label>
+        <input type="range" id="glow" min="0" max="40" value="14"></div>
+      <div class="group"><label class="lbl" for="speed">Scan speed <output></output></label>
+        <input type="range" id="speed" min="10" max="150" value="50"></div>
+
+      <label class="switch"><input type="checkbox" id="animate" checked><span class="track"></span>Animation</label>
+
+      <div class="row">
+        <button type="button" class="btn" id="replay" disabled>Replay intro</button>
+        <button type="button" class="btn" id="toggleOriginal" disabled>Hide original</button>
+      </div>
+      <button type="button" class="btn primary" id="download" disabled>Download PNG</button>
+      <button type="button" class="btn ghost" id="reset">Reset settings</button>
+    </aside>
+  </main>
+
+  <script>
+/* =====================================================================
+   Neon ASCII Portrait Generator
+   Flow: upload -> shrink image -> brightness grid -> pick characters
+         -> draw on <canvas> every frame (with scan beam + glow)
+   ===================================================================== */
+(() => {
+  'use strict';
+
+  // Characters from darkest (blank) to brightest (densest)
+  const RAMP = ' .:-=+*%#@';
+  const LAST = RAMP.length - 1;
+
+  const $ = (id) => document.getElementById(id);
+  const el = {
+    file: $('fileInput'), drop: $('dropzone'), msg: $('msg'),
+    viewer: $('viewer'), canvas: $('ascii'), orig: $('original'), origBox: $('originalBox'),
+    brightness: $('brightness'), density: $('density'), detail: $('detail'),
+    glow: $('glow'), speed: $('speed'), animate: $('animate'), custom: $('customColor'),
+    swatches: $('swatches'), replay: $('replay'), toggleOrig: $('toggleOriginal'),
+    download: $('download'), reset: $('reset'),
+  };
+  const ctx = el.canvas.getContext('2d');
+
+  // Default settings (used by "Reset settings")
+  const DEFAULTS = { brightness: 100, density: 130, detail: 50, glow: 14, speed: 50, animate: true, color: '#00f0ff' };
+
+  const state = {
+    src: null,        // down-scaled copy of the photo (keeps big images fast)
+    url: null,        // object URL of the original photo
+    cols: 0, rows: 0, // size of the ASCII grid
+    levels: null,     // per-cell character index (0..LAST)
+    buckets: [],      // cell indexes grouped by character level (fast drawing)
+    color: DEFAULTS.color,
+    revealStart: 0,   // when the intro "decode" animation started
+    dirty: true,      // true when a redraw is needed while animation is off
+  };
+
+  /* ---------------------------- Upload ---------------------------- */
+  function showMsg(text) { el.msg.textContent = text || ''; }
+
+  function loadFile(file) {
+    if (!file) return;
+    // Only JPG / JPEG / PNG are accepted
+    if (!/^image\/(jpeg|png)$/.test(file.type)) {
+      showMsg('That file type is not supported. Choose a JPG, JPEG or PNG image.');
+      return;
+    }
+    showMsg('');
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      // Shrink huge photos once (max 1200px) so every later step stays fast.
+      // This is a copy: the original image shown to the user is never touched.
+      const scale = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+      const src = document.createElement('canvas');
+      src.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      src.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const sctx = src.getContext('2d');
+      sctx.imageSmoothingQuality = 'high';
+      sctx.fillStyle = '#000';                 // transparent PNGs become black
+      sctx.fillRect(0, 0, src.width, src.height);
+      sctx.drawImage(img, 0, 0, src.width, src.height);
+
+      if (state.url) URL.revokeObjectURL(state.url);
+      state.url = url;
+      state.src = src;
+      el.orig.src = url;
+
+      el.drop.hidden = true;
+      el.viewer.hidden = false;
+      el.origBox.hidden = false;
+      el.toggleOrig.textContent = 'Hide original';
+      [el.replay, el.toggleOrig, el.download].forEach((b) => (b.disabled = false));
+
+      buildGrid();
+      replayIntro();
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); showMsg('This image could not be read. Try another file.'); };
+    img.src = url;
+  }
+
+  el.file.addEventListener('change', () => { loadFile(el.file.files[0]); el.file.value = ''; });
+  ['dragenter', 'dragover'].forEach((t) => el.drop.addEventListener(t, (e) => { e.preventDefault(); el.drop.classList.add('drag'); }));
+  ['dragleave', 'drop'].forEach((t) => el.drop.addEventListener(t, (e) => { e.preventDefault(); el.drop.classList.remove('drag'); }));
+  el.drop.addEventListener('drop', (e) => loadFile(e.dataTransfer.files[0]));
+
+  /* ------------------- Photo -> brightness -> characters ------------------- */
+  function buildGrid() {
+    if (!state.src) return;
+    const cols = +el.density.value;
+    // Characters are about twice as tall as wide, so rows = cols * ratio * 0.5
+    const rows = Math.max(1, Math.round(cols * (state.src.height / state.src.width) * 0.5));
+
+    // 1) Draw the photo tiny: one pixel per character
+    const w = document.createElement('canvas');
+    w.width = cols; w.height = rows;
+    const wctx = w.getContext('2d', { willReadFrequently: true });
+    wctx.imageSmoothingQuality = 'high';
+    wctx.drawImage(state.src, 0, 0, cols, rows);
+    const px = wctx.getImageData(0, 0, cols, rows).data;
+
+    // 2) Brightness (luminance) of every pixel, 0..1
+    const n = cols * rows;
+    const lum = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      lum[i] = (0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / 255;
+    }
+
+    // 3) Image detail: unsharp mask (pixel minus its 3x3 average) brings out eyes, lips, edges
+    const amount = (+el.detail.value / 50) * 1.5;
+    const sharp = new Float32Array(n);
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        let sum = 0, cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx, yy = y + dy;
+            if (xx >= 0 && xx < cols && yy >= 0 && yy < rows) { sum += lum[yy * cols + xx]; cnt++; }
+          }
+        }
+        const i = y * cols + x;
+        sharp[i] = lum[i] + amount * (lum[i] - sum / cnt);
+      }
+    }
+
+    // 4) Auto-contrast: stretch between the 2nd and 98th brightness percentile
+    const sorted = Float32Array.from(sharp).sort();
+    const lo = sorted[Math.floor(n * 0.02)];
+    const hi = sorted[Math.floor(n * 0.98)];
+    const range = Math.max(hi - lo, 0.05);
+
+    // 5) Brightness slider acts as a gamma curve, then pick the character
+    const gamma = 100 / +el.brightness.value;
+    const levels = new Uint8Array(n);
+    const buckets = Array.from({ length: RAMP.length }, () => []);
+    for (let i = 0; i < n; i++) {
+      const v = Math.min(1, Math.max(0, (sharp[i] - lo) / range));
+      const lvl = Math.round(Math.pow(v, gamma) * LAST);
+      levels[i] = lvl;
+      if (lvl > 0) buckets[lvl].push(i);
+    }
+    state.cols = cols; state.rows = rows; state.levels = levels; state.buckets = buckets;
+    sizeCanvas();
+    state.dirty = true;
+  }
+
+  /* ----------------------------- Drawing ----------------------------- */
+  // Pixel width of one character cell for the on-screen canvas
+  function displayCell() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const target = Math.min((el.viewer.clientWidth - 24) * dpr, 2000);
+    return Math.max(2, target / state.cols);
+  }
+  function sizeCanvas() {
+    if (!state.levels) return;
+    const cw = displayCell();
+    el.canvas.width = Math.round(state.cols * cw);
+    el.canvas.height = Math.round(state.rows * cw * 2);
+    state.dirty = true;
+  }
+
+  // Draw the whole portrait on any 2D context (screen or export)
+  // o.beam: show scan beam | o.reveal: rows decoded so far | o.t: time in ms
+  function draw(c, cw, o) {
+    const { cols, rows, levels, buckets } = state;
+    const chH = cw * 2;                      // cell height
+    c.clearRect(0, 0, c.canvas.width, c.canvas.height);
+    c.font = `bold ${cw / 0.6}px "Courier New", monospace`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+
+    // Main layer: every character in neon color, grouped by level (few style changes = fast)
+    const pulse = o.animate ? 0.92 + 0.08 * Math.sin(o.t / 400) : 1;
+    c.fillStyle = state.color;
+    for (let l = 1; l <= LAST; l++) {
+      c.globalAlpha = Math.min(1, (0.22 + 0.78 * (l / LAST)) * pulse);
+      const ch = RAMP[l], list = buckets[l];
+      for (let k = 0; k < list.length; k++) {
+        const i = list[k], r = (i / cols) | 0;
+        if (r >= o.reveal) continue;         // not decoded yet
+        c.fillText(ch, ((i % cols) + 0.5) * cw, (r + 0.5) * chH);
+      }
+    }
+
+    // Highlight layer: white flickering characters around a row (scan beam / decode front)
+    const highlight = (center, spread, scramble) => {
+      c.fillStyle = '#fff';
+      const r0 = Math.max(0, Math.floor(center - spread)), r1 = Math.min(rows - 1, Math.ceil(center + spread));
+      for (let r = r0; r <= r1; r++) {
+        c.globalAlpha = Math.max(0, 1 - Math.abs(r - center) / spread);
+        for (let x = 0; x < cols; x++) {
+          const l = levels[r * cols + x];
+          if (!l) continue;
+          // smooth transition: flicker to a neighbouring character in the ramp
+          const flick = scramble ? Math.floor(Math.random() * RAMP.length)
+                                 : Math.min(LAST, Math.max(1, l + (Math.random() < 0.5 ? -1 : 1)));
+          c.fillText(RAMP[flick], (x + 0.5) * cw, (r + 0.5) * chH);
+        }
+      }
+    };
+    if (o.reveal < rows) highlight(o.reveal, 5, true);
+
+    if (o.beam) {
+      const beam = (((o.t * 0.0004 * +el.speed.value) % (rows + 30)) - 15);
+      highlight(beam, 6, false);
+      c.globalAlpha = 0.55; c.fillStyle = state.color;            // thin neon scan line
+      c.fillRect(0, beam * chH, cols * cw, Math.max(1, chH * 0.12));
+    }
+    c.globalAlpha = 1;
+  }
+
+  // Animation loop: redraws every frame when animation is on, otherwise only when needed
+  function frame(now) {
+    if (state.levels) {
+      const animOn = el.animate.checked;
+      const revealing = animOn && state.revealStart && (now - state.revealStart) < 2400;
+      if (animOn || state.dirty || revealing) {
+        const reveal = animOn ? Math.min(state.rows, (now - state.revealStart) * state.rows / 2200) : state.rows;
+        draw(ctx, el.canvas.width / state.cols, { t: now, beam: animOn, reveal, animate: animOn });
+        state.dirty = false;
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  function replayIntro() { state.revealStart = performance.now(); state.dirty = true; }
+
+  /* ---------------------------- Download ---------------------------- */
+  function downloadPNG() {
+    if (!state.levels) return;
+    // Render a big, static, fully decoded version (about 3000px wide)
+    const cw = Math.max(8, Math.ceil(3000 / state.cols));
+    const text = document.createElement('canvas');
+    text.width = state.cols * cw; text.height = state.rows * cw * 2;
+    draw(text.getContext('2d'), cw, { t: 0, beam: false, reveal: state.rows, animate: false });
+
+    // Add black background + neon glow (shadowBlur) around the text layer
+    const pad = cw * 4;
+    const out = document.createElement('canvas');
+    out.width = text.width + pad * 2; out.height = text.height + pad * 2;
+    const o = out.getContext('2d');
+    o.fillStyle = '#000'; o.fillRect(0, 0, out.width, out.height);
+    const blur = +el.glow.value * (text.width / Math.max(1, el.viewer.clientWidth));
+    o.shadowColor = state.color;
+    o.shadowBlur = blur;      o.drawImage(text, pad, pad);
+    o.shadowBlur = blur * .4; o.drawImage(text, pad, pad);
+    o.shadowBlur = 0;         o.drawImage(text, pad, pad);
+
+    out.toBlob((blob) => {
+      if (!blob) { showMsg('Could not create the PNG. Try a lower density.'); return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'neon-ascii-portrait.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    }, 'image/png');
+  }
+
+  /* ------------------------------ Controls ------------------------------ */
+  function setColor(hex) {
+    state.color = hex;
+    document.documentElement.style.setProperty('--neon', hex);
+    el.custom.value = hex;
+    el.swatches.querySelectorAll('.sw').forEach((s) => s.classList.toggle('active', s.dataset.color === hex));
+    state.dirty = true;
+  }
+  function setGlow() { document.documentElement.style.setProperty('--glow', el.glow.value + 'px'); }
+
+  // Sliders: update number readout; image sliders rebuild the characters
+  document.querySelectorAll('input[type=range]').forEach((input) => {
+    const out = input.parentElement.querySelector('output');
+    const show = () => { if (out) out.textContent = input.value; };
+    show();
+    input.addEventListener('input', () => {
+      show();
+      if (['brightness', 'density', 'detail'].includes(input.id)) buildGrid();
+      if (input.id === 'glow') setGlow();
+      state.dirty = true;
+    });
+  });
+
+  el.swatches.addEventListener('click', (e) => { const b = e.target.closest('.sw'); if (b) setColor(b.dataset.color); });
+  el.custom.addEventListener('input', () => setColor(el.custom.value));
+  el.animate.addEventListener('change', () => { if (el.animate.checked) replayIntro(); state.dirty = true; });
+  el.replay.addEventListener('click', () => { if (!el.animate.checked) { el.animate.checked = true; } replayIntro(); });
+  el.toggleOrig.addEventListener('click', () => {
+    el.origBox.hidden = !el.origBox.hidden;
+    el.toggleOrig.textContent = el.origBox.hidden ? 'Show original' : 'Hide original';
+  });
+  el.download.addEventListener('click', downloadPNG);
+  el.reset.addEventListener('click', () => {
+    ['brightness', 'density', 'detail', 'glow', 'speed'].forEach((k) => {
+      el[k].value = DEFAULTS[k];
+      el[k].dispatchEvent(new Event('input'));
+    });
+    el.animate.checked = DEFAULTS.animate;
+    setColor(DEFAULTS.color);
+  });
+
+  // Keep the canvas sharp when the window is resized or the phone is rotated
+  let resizeTimer;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(sizeCanvas, 150); });
+
+  setGlow();
+  requestAnimationFrame(frame);
+})();
+
+</script>
+</body>
+</html>
